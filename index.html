@@ -306,7 +306,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const clone=o=>JSON.parse(JSON.stringify(o));
 const fmtDate=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const APP_ID='razmery-na-foto';
-const APP_VERSION='1.48',APP_DATE='15.11.2026';
+const APP_VERSION='1.49',APP_DATE='08.12.2026';
 
 /* ---------- иконки ---------- */
 const ICONS={full:'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',fullx:'M20 10h-6V4M4 14h6v6M14 10l6-6M10 14l-6 6',rect:'M4 6h16v12H4z',brush:'M18 3l3 3-9 9-3-3 9-9zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4',back:'M15 18l-6-6 6-6',undo:'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4',redo:'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4',
@@ -989,7 +989,7 @@ function renderBkLine(live){const el=$('#bkLine'),t=bkInfo.lastExport;
   const show=live.length&&(!t||(changed&&Date.now()-t>7*864e5));
   el.classList.toggle('hidden',!show);if(!show)return;el.classList.add('warn');
   el.querySelector('span').textContent=t?`Изменено проектов с последней копии: ${changed}. Копия была ${daysAgo(t)}`:'Резервная копия ещё не создавалась';}
-$('#bkNow').onclick=()=>exportBackup();
+$('#bkNow').onclick=()=>exportFile();
 let thumbUrls=[];
 function sortFn(){const nm=(a,b)=>a.name.localeCompare(b.name,'ru',{numeric:true});
   return {name:nm,nameDesc:(a,b)=>-nm(a,b),dateAsc:(a,b)=>a.modified-b.modified}[settings.sort]||((a,b)=>b.modified-a.modified);}
@@ -1063,7 +1063,7 @@ async function renderList(){
   em.innerHTML=trashView?`Корзина пуста.<br>Удалённые проекты хранятся здесь ${TRASH_DAYS} дней.`:curFolder?'Папка пуста.<br>Загрузите фото или переместите сюда проекты.':'Проектов пока нет.<br>Загрузите фото из галереи или сделайте снимок.';
   const mb=$('#massBar');
   if(selMode){mb.classList.remove('hidden');mb.innerHTML='';
-    [['Склеить',massStitch],['Переместить',massMove],['Копировать',massCopy],['Экспорт фото',massExport],['Резервная копия',()=>exportBackup(new Set(selProj))],['В корзину',massTrash,'dng']]
+    [['Склеить',massStitch],['Переместить',massMove],['Копировать',massCopy],['Экспорт фото',massExport],['Резервная копия',()=>exportFile(new Set(selProj))],['В корзину',massTrash,'dng']]
       .forEach(([l,fn,c])=>{const b=document.createElement('button');b.textContent=l;if(c)b.className=c;b.disabled=!selProj.size;b.onclick=fn;mb.appendChild(b);});}
   else mb.classList.add('hidden');}
 function folderCard(f,live){const el=document.createElement('div');el.className='proj fold';
@@ -2239,33 +2239,50 @@ async function openExport(){
       catch(e){if(e.name==='NotAllowedError')toast('Файл готов — нажмите «Поделиться» ещё раз');else if(e.name!=='AbortError')toast('Не удалось поделиться');}};
     q('.cl').onclick=()=>close(null);prep();});}
 
-/* ---------- резервное копирование ---------- */
-async function exportBackup(ids){
-  busy(true,'Создание копии…');
-  try{const ps=(await dbAll('projects')).filter(p=>!p.deleted&&(!ids||ids.has(p.id)));if(!ps.length){busy(false);toast('Нет проектов для копирования');return;}
-    const parts=[`{"app":"${APP_ID}","version":8,"exported":${Date.now()},"folders":${JSON.stringify(folders)},"projects":[`];
-    for(let i=0;i<ps.length;i++){const {thumb,deleted,...rest}=ps[i];const ph=await dbGet('photos',rest.id);if(!ph)continue;
-      parts.push((parts.length>1?',':'')+JSON.stringify({...rest,photo:await blobToDataURL(ph.blob)}));}
-    parts.push('],"files":[');const fids=[...new Set(ps.filter(p=>p.src&&p.src.f).map(p=>p.src.f))];let fi=0;
-    for(const fid of fids){const f=await dbGet('files',fid);if(!f)continue;parts.push((fi++?',':'')+JSON.stringify({id:fid,name:f.name||'',data:await blobToDataURL(f.blob)}));}
-    parts.push(']}');const d=new Date(),pad=n=>String(n).padStart(2,'0');
-    const name=`razmery_backup_${ids?'vybor_':''}${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.json`;
-    const blob=new Blob(parts,{type:'application/json'});busy(false);
-    await backupReady(blob,name,ps.length,!ids);}
-  catch(e){busy(false);alertBox('Ошибка','Не удалось создать резервную копию.');}}
+/* ---------- резервное копирование ----------
+   Одна кнопка «Создать резервную копию» → exportFile():
+   1) есть showSaveFilePicker — окно «Сохранить как…» (открывается первым, пока действует касание; потом сбор данных и запись);
+   2) иначе есть navigator.canShare({files}) — системное «Поделиться»;
+   3) иначе — скачивание в «Загрузки».
+   Отмена окна — молча, дата копии не меняется. */
+function backupName(ids){const d=new Date(),p=n=>String(n).padStart(2,'0');
+  return `razmery_backup_${ids?'vybor_':''}${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}.json`;}
+async function buildBackup(ids){const ps=(await dbAll('projects')).filter(p=>!p.deleted&&(!ids||ids.has(p.id)));if(!ps.length)return null;
+  const parts=[`{"app":"${APP_ID}","version":8,"appVersion":"${APP_VERSION}","exported":${Date.now()},"folders":${JSON.stringify(folders)},"projects":[`];let n=0;
+  for(let i=0;i<ps.length;i++){const {thumb,deleted,...rest}=ps[i];const ph=await dbGet('photos',rest.id);if(!ph)continue;
+    parts.push((n++?',':'')+JSON.stringify({...rest,photo:await blobToDataURL(ph.blob)}));}
+  parts.push('],"files":[');const fids=[...new Set(ps.filter(p=>p.src&&p.src.f).map(p=>p.src.f))];let fi=0;
+  for(const fid of fids){const f=await dbGet('files',fid);if(!f)continue;parts.push((fi++?',':'')+JSON.stringify({id:fid,name:f.name||'',data:await blobToDataURL(f.blob)}));}
+  parts.push(']}');return {blob:new Blob(parts,{type:'application/json'}),n};}
 function shareableBackup(blob,name){if(!navigator.share||!navigator.canShare)return null;
   const tries=[new File([blob],name,{type:'application/json'}),new File([blob],name.replace(/\.json$/,'.txt'),{type:'text/plain'})];
   for(const f of tries){try{if(navigator.canShare({files:[f]}))return f;}catch(e){}}return null;}
+function canShareFiles(){try{return !!(navigator.share&&navigator.canShare&&navigator.canShare({files:[new File(['{}'],'t.json',{type:'application/json'})]})||navigator.canShare({files:[new File(['{}'],'t.txt',{type:'text/plain'})]}));}catch(e){return false;}}
 function markExport(){bkInfo.lastExport=Date.now();saveBk();if(!proj)renderList();}
-function backupReady(blob,name,n,full=true){const sf=shareableBackup(blob,name);return modal((box,close)=>{
-  box.innerHTML=`<h3>Резервная копия готова</h3><p class="txt">Проектов: ${n}\nРазмер: ${(blob.size/1048576).toFixed(1)} МБ</p>
-  <p class="note">Храните копию не только в телефоне: отправьте её в Google Диск, Telegram или на компьютер.</p>
-  ${sf?'<button class="btn pri block sh">Поделиться…</button>':''}<button class="btn ${sf?'':'pri '}block sv">Сохранить в «Загрузки»</button><button class="btn block ghost cl">Закрыть</button>`;
-  const q=s=>box.querySelector(s);
-  if(q('.sh'))q('.sh').onclick=async()=>{try{await navigator.share({files:[sf],title:'Резервная копия «Размеры на фото»'});if(full)markExport();toast('Копия отправлена');}
-    catch(e){if(e.name!=='AbortError')toast('Не удалось поделиться — сохраните файл');}};
-  q('.sv').onclick=()=>{download(blob,name);if(full)markExport();toast('Копия сохранена в «Загрузки»');};
-  q('.cl').onclick=()=>close(null);});}
+const mb=b=>(b.size/1048576).toFixed(1)+' МБ';
+async function exportFile(ids){const name=backupName(ids),full=!ids;
+  const build=async()=>{busy(true,'Создание копии…');try{return await buildBackup(ids);}finally{busy(false);}};
+  const dl=(r,why)=>{download(r.blob,name);if(full)markExport();if(why)alertBox('Копия сохранена в «Загрузки»',why);else toast(`Копия сохранена в «Загрузки» (${mb(r.blob)})`);};
+  const empty=()=>toast('Нет проектов для копирования');
+  try{
+    if(window.showSaveFilePicker){let h;
+      try{h=await window.showSaveFilePicker({suggestedName:name,types:[{description:'Резервная копия «Размеры на фото»',accept:{'application/json':['.json']}}]});}
+      catch(e){if(e&&e.name==='AbortError')return;const r=await build();if(!r)return empty();return dl(r,'Окно выбора места не открылось, поэтому файл скачан в «Загрузки».');}
+      const r=await build();if(!r)return empty();
+      try{const w=await h.createWritable();await w.write(r.blob);await w.close();}
+      catch(e){return writeFail(r,e);}
+      if(full)markExport();toast(`Копия сохранена: ${h.name||name} (${mb(r.blob)})`);return;}
+    if(canShareFiles()){const r=await build();if(!r)return empty();const f=shareableBackup(r.blob,name);
+      if(f){try{await navigator.share({files:[f],title:'Резервная копия «Размеры на фото»'});if(full)markExport();toast('Копия передана — проверьте, что файл дошёл');return;}
+        catch(e){if(e&&e.name==='AbortError')return;return dl(r,'«Поделиться» не сработало, поэтому файл скачан в «Загрузки».');}}
+      return dl(r);}
+    const r=await build();if(!r)return empty();dl(r);}
+  catch(e){busy(false);alertBox('Ошибка','Не удалось создать резервную копию.');}
+  function writeFail(r,e){return modal((box,close)=>{box.innerHTML=`<h3>Не удалось записать файл</h3><p class="txt"></p>
+    <p class="note">Можно сохранить копию обычным скачиванием в «Загрузки».</p><button class="btn pri block dl">Скачать в «Загрузки»</button><button class="btn block ghost cl">Закрыть</button>`;
+    box.querySelector('.txt').textContent='Причина: '+((e&&(e.message||e.name))||'неизвестна');
+    box.querySelector('.dl').onclick=()=>{close(null);dl(r);};box.querySelector('.cl').onclick=()=>close(null);});}}
+
 const isNum=v=>typeof v==='number'&&Number.isFinite(v);
 const OBJ_TYPES=['dim','text','pen','arrow','oval','rect','diam','rad','angle','blur','blurp'];
 function validObj(d){if(!d||typeof d.id!=='string')return false;if(d.shelf!=null&&!(isNum(d.shelf.x)&&isNum(d.shelf.y)))return false;const t=d.type||'dim';if(!OBJ_TYPES.includes(t))return false;
@@ -2368,7 +2385,7 @@ $('#lsMenu').onclick=async()=>{
   const k=await choose('Меню','',[...(fsCan()?[{k:'fs',l:fsOn()?'Выйти из полноэкранного режима':'На весь экран'}]:[]),{k:'bk',l:'Создать резервную копию'},{k:'rs',l:'Восстановить из резервной копии'},{k:'st',l:'Настройки'},{k:'tr',l:(lastPs.some(p=>p.deleted)?`Корзина (${lastPs.filter(p=>p.deleted).length})`:'Корзина')},{k:'inf',l:'Хранилище'},{k:'sy',l:'Синхронизировать'},{k:'up',l:'Проверить обновления'}],
     `Версия ${APP_VERSION} от ${APP_DATE}<br>Последняя копия: ${bkInfo.lastExport?fmtDate(bkInfo.lastExport):'—'}<br>Последнее восстановление: ${bkInfo.lastImport?fmtDate(bkInfo.lastImport):'—'}<br>Синхронизация: ${syncCfg()?(syncState.lastSync?fmtDate(syncState.lastSync):'ещё не было'):'не настроена'}`);
   if(k==='fs'){toggleFull();return;}
-  if(k==='bk')exportBackup();else if(k==='rs')$('#fBackup').click();else if(k==='st')openSettings();else if(k==='inf')showStorage();else if(k==='up')checkUpdate();else if(k==='tr'&&!trashView)navPush('trash');else if(k==='sy')syncNow();};
+  if(k==='bk')exportFile();else if(k==='rs')$('#fBackup').click();else if(k==='st')openSettings();else if(k==='inf')showStorage();else if(k==='up')checkUpdate();else if(k==='tr'&&!trashView)navPush('trash');else if(k==='sy')syncNow();};
 $('#lsSync').onclick=()=>syncNow();
 
 /* ---------- синхронизация через GitHub ---------- */
