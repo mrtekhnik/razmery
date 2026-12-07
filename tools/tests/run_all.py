@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import stop_servers
 
 ok = True
-for name in ('test_core', 'test_backup', 'test_sync'):
+for name in ('test_core', 'test_backup', 'test_sync', 'test_back'):
     print(f'\n=== {name} ===')
     try:
         ok = importlib.import_module(name).main() and ok
