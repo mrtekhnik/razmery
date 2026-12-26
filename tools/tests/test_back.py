@@ -4,13 +4,23 @@ from common import *
 
 LAUNCHER = 'http://localhost:8770/tools/tests/launcher_mock.html'
 
-def back(top):
-    top.evaluate("history.back()"); top.wait_for_timeout(450)
+# счётчик pushState и popstate во фрейме приложения
+SPY = """(()=>{if(window.top===window||window.__spy)return;window.__spy=1;window.__pushes=0;window.__pops=0;
+  const o=history.pushState.bind(history);history.pushState=function(...a){window.__pushes++;return o(...a);};
+  addEventListener('popstate',()=>window.__pops++,true);})()"""
+PUSH_IN_POP = []   # шаги, где при «Назад» был pushState
+
+def back(top, what=''):
+    f = top.frame(url=lambda u: 'index.html' in u)
+    n0 = f.evaluate("window.__pushes") if f else 0
+    top.evaluate("history.back()"); top.wait_for_timeout(1200)   # popstate и «сразу после» — без касаний
+    f = top.frame(url=lambda u: 'index.html' in u)
+    if f and f.evaluate("window.__pushes") != n0: PUSH_IN_POP.append(what or '?')
 
 def main():
     start_servers(); t = Check('Кнопка «Назад»'); errs = []
     with sync_playwright() as pw:
-        b, c = phone(pw)
+        b, c = phone(pw); c.add_init_script(SPY)
         top = c.new_page(); top.on('pageerror', lambda e: errs.append(str(e)))
         top.goto(LAUNCHER)
         tiles = lambda: top.is_visible('#tile')
@@ -71,7 +81,12 @@ def main():
         t.ok(f.is_visible('#listScreen') and not tiles(), '«Назад» из редактора — к списку проектов')
         fr.locator('#lsChips button:text-is("Выбрать")').tap(); top.wait_for_timeout(300)
         t.ok(f.evaluate("selMode"), 'режим выбора включён')
-        back(top)
+        f.locator('.proj:not(.fold)').first.tap(); top.wait_for_timeout(200)
+        fr.locator('#massBar button:text-is("Переместить")').tap(); top.wait_for_timeout(400)
+        t.ok(f.is_visible('#mbox') and f.evaluate("selMode"), 'в режиме выбора открыто окно «Переместить»')
+        back(top, 'выбор → окно')
+        t.ok(not f.is_visible('#mbox') and f.evaluate("selMode") and f.evaluate("selProj.size") == 1, '«Назад» закрыла только окно, режим выбора и отметка на месте')
+        back(top, 'режим выбора')
         t.ok(not f.evaluate("selMode") and not tiles(), '«Назад» вышла из режима выбора')
         back(top)
         t.ok(tiles(), 'затем — к плиткам')
@@ -80,6 +95,11 @@ def main():
         fr, f = launch()
         f.locator('.proj:not(.fold)').first.tap(); f.wait_for_selector('#editor:not(.hidden)'); top.wait_for_timeout(400)
         f.evaluate("setMode('create')"); top.wait_for_timeout(200)
+        fr.locator('#subBar [data-b=st]').tap(); top.wait_for_timeout(300)
+        fr.locator('#edExport').tap(); top.wait_for_timeout(400)
+        t.ok(f.is_visible('#mbox') and not f.is_visible('#stylePanel') and f.evaluate("HL.lv.join()") == 'modal', 'экспорт сменил панель стиля на той же записи')
+        back(top, 'экспорт после стиля')
+        t.ok(not f.is_visible('#mbox') and f.is_visible('#editor'), '«Назад» закрыла экспорт, фото открыто')
         fr.locator('#subBar [data-b=st]').tap(); top.wait_for_timeout(300)
         fr.locator('#edBack').tap(); top.wait_for_timeout(600)
         t.ok(f.is_visible('#listScreen'), 'стрелка «назад» при открытой панели — сразу к списку')
@@ -108,6 +128,7 @@ def main():
         t.ok(pg.is_visible('#mbox'), 'окно без касания открылось')
         t.ok(pg.evaluate("history.state&&history.state.ly") in (None, False), 'окно без касания записи не ставит')
         b.close()
+    t.ok(not PUSH_IN_POP, f'при «Назад» ни одного pushState (popstate и сразу после): {PUSH_IN_POP or "нет"}')
     return t.done(errs)
 
 if __name__ == '__main__':

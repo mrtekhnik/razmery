@@ -306,7 +306,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const clone=o=>JSON.parse(JSON.stringify(o));
 const fmtDate=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const APP_ID='razmery-na-foto';
-const APP_VERSION='1.50',APP_DATE='08.12.2026';
+const APP_VERSION='1.51',APP_DATE='26.12.2026';
 
 /* ---------- иконки ---------- */
 const ICONS={full:'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',fullx:'M20 10h-6V4M4 14h6v6M14 10l6-6M10 14l-6 6',rect:'M4 6h16v12H4z',brush:'M18 3l3 3-9 9-3-3 9-9zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4',back:'M15 18l-6-6 6-6',undo:'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4',redo:'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4',
@@ -377,20 +377,33 @@ let modalClose=null,modalOpenedAt=0;
 function modal(build){return new Promise(res=>{const ov=$('#ov'),box=$('#mbox');box.innerHTML='';ov.classList.remove('hidden');modalOpenedAt=Date.now();
   let done=false;const close=v=>{if(done)return;done=true;ov.classList.add('hidden');box.innerHTML='';modalClose=null;layerSync();res(v===undefined?null:v);};
   modalClose=close;build(box,close);layerSync();});}
-/* Системная «Назад»: открытые окна и панели держат одну запись в истории (ставится только в ответ на касание).
-   «Назад» закрывает верхнее окно; «Отмена»/«Закрыть» убирают запись через history.back(). Запись-«пол» при запуске не ставим
-   (во фрейме лаунчера «Назад» с главного экрана должна сразу вести к плиткам). */
-const HL={entry:false,skip:0,wait:null,res:null,t:0};
-function topLayer(){if(appLocked)return null;if(modalClose)return ()=>modalClose(null);
-  if(typeof styleOpen!=='undefined'&&styleOpen)return closeStyle;const m=$('#morePop');if(m&&!m.classList.contains('hidden'))return closeMore;
-  if(typeof selMode!=='undefined'&&selMode&&!proj)return ()=>{selMode=false;selProj.clear();renderList();};return null;}
-function canPush(){const u=navigator.userActivation;return !u||u.isActive;}
-function layerSync(){clearTimeout(HL.t);HL.t=setTimeout(()=>{const top=!!topLayer();
-  if(top&&!HL.entry&&canPush())(HL.wait||Promise.resolve()).then(()=>{if(!HL.entry&&topLayer()){history.pushState({ly:1},'');HL.entry=true;}});
-  else if(!top&&HL.entry){HL.entry=false;HL.skip++;HL.wait=new Promise(r=>HL.res=r);history.back();}},0);}
-/* уход назад кнопкой приложения: сначала закрыть окна и снять их запись */
-function hPush(st){(HL.wait||Promise.resolve()).then(()=>history.pushState(st,''));}
-function navGo(k){if(HL.entry){HL.entry=false;let f,g=0;while((f=topLayer())&&g++<10)f();k--;}history.go(k);}
+/* Системная «Назад». У каждого уровня окон своя запись в истории: режим выбора, панель стиля, меню «Ещё», окно, окно подгонки поверх окна.
+   Запись ставится только в ответ на касание. «Назад»/Esc снимают только верхний уровень — родитель остаётся на своей старой записи.
+   Уровни, закрытые кнопками («Отмена», «Закрыть», ✕, мимо окна), убираются history.go(-n).
+   В обработчике popstate и сразу после него pushState не вызывается никогда (Chrome на Android считает это ловушкой);
+   новые записи — только после следующего касания. Записи-«пола» при запуске нет. */
+const HL={lv:[],skip:0,wait:null,res:null,t:0,block:0,pushes:0};
+function openLevels(){if(appLocked)return [];const a=[],ov=$('#ov'),m=$('#morePop');
+  if(!proj&&typeof selMode!=='undefined'&&selMode)a.push('sel');
+  if(proj&&typeof styleOpen!=='undefined'&&styleOpen)a.push('style');
+  if(proj&&m&&!m.classList.contains('hidden'))a.push('more');
+  if(ov&&!ov.classList.contains('hidden'))a.push('modal');
+  if(document.getElementById('adj'))a.push('adj');return a;}
+function closeLevel(k){if(k==='modal'||k==='adj'){if(modalClose)modalClose(null);}else if(k==='style')closeStyle();else if(k==='more')closeMore();
+  else if(k==='sel'){selMode=false;selProj.clear();renderList();}}
+function topLayer(){const a=openLevels();return a.length?()=>closeLevel(a[a.length-1]):null;}
+function canPush(){if(Date.now()<HL.block)return false;const u=navigator.userActivation;return !u||u.isActive;}
+function hPushRaw(st){HL.pushes++;history.pushState(st,'');}
+function layerSync(){clearTimeout(HL.t);HL.t=setTimeout(()=>{if(HL.wait)return HL.wait.then(layerSync);
+  const open=openLevels();let i=0;while(i<HL.lv.length&&i<open.length&&HL.lv[i]===open[i])i++;
+  if(i===HL.lv.length-1&&open.length>i){history.replaceState({ly:open[i],d:i+1},'');HL.lv[i]=open[i];i++;}   // окно сменилось другим на том же уровне — та же запись
+  if(i<HL.lv.length){const n=HL.lv.length-i;HL.lv=HL.lv.slice(0,i);HL.skip++;HL.wait=new Promise(r=>HL.res=r);history.go(-n);HL.wait.then(layerSync);return;}
+  while(HL.lv.length<open.length&&canPush()){const k=open[HL.lv.length];hPushRaw({ly:k,d:HL.lv.length+1});HL.lv.push(k);}},0);}
+/* запись экрана (редактор, папка): после того как снятые записи окон ушли из истории */
+function hPush(st){if(Date.now()<HL.block)return;(HL.wait||Promise.resolve()).then(()=>hPushRaw(st));}
+/* уход назад кнопкой приложения: закрыть окна, снять их записи и экран одним переходом */
+function navGo(k){const n=HL.lv.length;if(n){HL.lv=[];let f,g=0;while((f=topLayer())&&g++<10)f();}history.go(k-n);}
+['pointerdown','keydown'].forEach(t=>addEventListener(t,()=>{HL.block=0;},true));
 // Касание пальцем порождает запоздалый «клик» в той же точке: он не должен закрывать только что открытое окно
 $('#ov').addEventListener('click',e=>{if(e.target.id==='ov'&&modalClose&&Date.now()-modalOpenedAt>600)modalClose(null);});
 /* калькулятор в строке размера: «Ø 20+5» → «Ø25»; × не считается умножением (фаски 2×45°, резьба M8×1) */
@@ -1466,10 +1479,10 @@ async function closeEditor(){
   $('#editor').classList.add('hidden');$('#listScreen').classList.remove('hidden');renderList();}
 $('#edBack').onclick=()=>navGo(-1);
 window.addEventListener('popstate',e=>{
-  if(HL.skip){HL.skip--;HL.wait=null;HL.res&&HL.res();return;}
-  if(HL.entry){HL.entry=false;const f=topLayer();if(f)f();if(topLayer()){history.pushState({ly:1},'');HL.entry=true;}return;}
-  if(appLocked){if(proj)history.pushState({ed:1},'');else if(navStack.length)history.pushState({nav:navStack.length},'');return;}
-  if(modalClose){modalClose(null);if(proj)history.pushState({ed:1},'');else if(navStack.length)history.pushState({nav:navStack.length},'');return;}
+  if(HL.skip){HL.skip--;const r=HL.res;HL.wait=null;HL.res=null;r&&r();return;}
+  HL.block=Date.now()+1500;   // сразу после «Назад» — ни одной новой записи (до касания)
+  if(HL.lv.length){closeLevel(HL.lv.pop());return;}   // снять только верхний уровень, родитель — на своей записи
+  if(modalClose)modalClose(null);   // окно без своей записи (открылось не от касания): закрываем и идём по истории дальше
   if(proj){closeEditor();return;}
   const d=(e.state&&e.state.nav)||0;navStack=navStack.slice(0,d);applyNav();});
 
@@ -2400,7 +2413,7 @@ updFull();
 $('#zFull').onclick=toggleFull;
 $('#lsMenu').onclick=async()=>{
   const k=await choose('Меню','',[...(fsCan()?[{k:'fs',l:fsOn()?'Выйти из полноэкранного режима':'На весь экран'}]:[]),{k:'bk',l:'Создать резервную копию'},{k:'rs',l:'Восстановить из резервной копии'},{k:'st',l:'Настройки'},{k:'tr',l:(lastPs.some(p=>p.deleted)?`Корзина (${lastPs.filter(p=>p.deleted).length})`:'Корзина')},{k:'inf',l:'Хранилище'},{k:'sy',l:'Синхронизировать'},{k:'up',l:'Проверить обновления'}],
-    `Версия ${APP_VERSION} от ${APP_DATE}<br>Последняя копия: ${bkInfo.lastExport?fmtDate(bkInfo.lastExport):'—'}<br>Последнее восстановление: ${bkInfo.lastImport?fmtDate(bkInfo.lastImport):'—'}<br>Синхронизация: ${syncCfg()?(syncState.lastSync?fmtDate(syncState.lastSync):'ещё не было'):'не настроена'}`);
+    `Версия ${APP_VERSION} от ${APP_DATE}<br>Последняя копия: ${bkInfo.lastExport?fmtDate(bkInfo.lastExport):'—'}<br>Последнее восстановление: ${bkInfo.lastImport?fmtDate(bkInfo.lastImport):'—'}<br>Синхронизация: ${syncCfg()?(syncState.lastSync?fmtDate(syncState.lastSync):'ещё не было'):'не настроена'}<span style="display:block;margin-top:6px">© 2026 Сергей Добычин. Все права защищены.</span>`);
   if(k==='fs'){toggleFull();return;}
   if(k==='bk')exportFile();else if(k==='rs')$('#fBackup').click();else if(k==='st')openSettings();else if(k==='inf')showStorage();else if(k==='up')checkUpdate();else if(k==='tr'&&!trashView)navPush('trash');else if(k==='sy')syncNow();};
 $('#lsSync').onclick=()=>syncNow();
