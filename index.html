@@ -97,6 +97,7 @@ header.top h1{font-size:18px;margin:0 6px;flex:1;white-space:nowrap;overflow:hid
 .tabs button.on{background:var(--accent);color:#fff}
 .recent{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .recent .chip{background:#e7eef9;border-color:#c9d8f0}
+.chip.sug{background:#e8f5ec;border-color:#b9dfc5;font-weight:600}
 .calc{display:flex;align-items:center;gap:8px;margin:6px 2px 0;color:var(--accent);font-weight:600}
 .calc .cx{margin-left:auto;font-size:13px;color:var(--muted);text-decoration:underline;font-weight:400}
 .tolb{margin-top:8px;font-size:14px;color:var(--muted);padding:6px 0}.tolb.on{color:var(--accent)}
@@ -306,10 +307,10 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const clone=o=>JSON.parse(JSON.stringify(o));
 const fmtDate=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const APP_ID='razmery-na-foto';
-const APP_VERSION='1.51',APP_DATE='26.12.2026';
+const APP_VERSION='1.52',APP_DATE='31.12.2026';
 
 /* ---------- иконки ---------- */
-const ICONS={full:'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',fullx:'M20 10h-6V4M4 14h6v6M14 10l6-6M10 14l-6 6',rect:'M4 6h16v12H4z',brush:'M18 3l3 3-9 9-3-3 9-9zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4',back:'M15 18l-6-6 6-6',undo:'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4',redo:'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4',
+const ICONS={chain:'M3 9v6M9 9v6M15 9v6M21 9v6M3 12h18',align:'M4 4v16M8 7h12M8 12h8M8 17h10',full:'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',fullx:'M20 10h-6V4M4 14h6v6M14 10l6-6M10 14l-6 6',rect:'M4 6h16v12H4z',brush:'M18 3l3 3-9 9-3-3 9-9zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4',back:'M15 18l-6-6 6-6',undo:'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4',redo:'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4',
 download:'M12 3v12M7 10l5 5 5-5M5 21h14',pointer:'M5 3l6 16 2.5-6.5L20 10z',dim:'M3 6v12M21 6v12M3 12h18M7 9l-4 3 4 3M17 9l4 3-4 3',
 text:'M5 7V4h14v3M12 4v16M9 20h6',trash:'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
 style:'M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3c2.6 0 4.7-2.1 4.7-4.7C22 5.9 17.5 3 12 3zM7.5 11h.01M10.5 7h.01M15.5 7.5h.01',
@@ -424,16 +425,18 @@ function askText(title,value,opts={}){return modal((box,close)=>{
   if(box.querySelector('.rcb')){const rb=box.querySelector('.rcb');rb.addEventListener('pointerdown',e=>e.preventDefault());rb.onclick=()=>{const r=box.querySelector('.recent');r.classList.toggle('hidden');rb.classList.toggle('pri',!r.classList.contains('hidden'));};}inp.value=value||'';inp.placeholder=opts.placeholder||'';
   if(opts.recent&&opts.recent.length){const rr=box.querySelector('.recent');for(const t of opts.recent){const b=document.createElement('button');
     b.className='chip';b.textContent=t;b.title='Недавнее значение';b.addEventListener('pointerdown',e=>e.preventDefault());b.onclick=()=>close(t);rr.appendChild(b);}}
+  if(opts.suggest){const cr=box.querySelector('.chips'),b=document.createElement('button');b.className='chip sug';b.textContent='≈ '+opts.suggest;b.title='Измеренное значение — подставить';
+    b.addEventListener('pointerdown',e=>e.preventDefault());b.onclick=()=>{inp.value=opts.suggest;finish();};cr.appendChild(b);}
   if(opts.chips){const cr=box.querySelector('.chips');for(const [lab,ins] of opts.chips){const b=document.createElement('button');
     b.className='chip';b.textContent=lab;b.addEventListener('pointerdown',e=>e.preventDefault());b.onclick=()=>insertAtCursor(inp,ins);cr.appendChild(b);}}
   let noCalc=false;const cb=box.querySelector('.calc');
-  const updCalc=()=>{if(!cb)return;const r=noCalc?null:calcParse(inp.value);cb.classList.toggle('hidden',!r);if(r)cb.querySelector('.cv').textContent=`= ${r.pre}${r.res}${r.post}`+(settings.calc==='keep'?' · выражение сохранится':'');};
+  const updCalc=()=>{if(!cb)return;const r=noCalc?null:calcParse(inp.value);cb.classList.toggle('hidden',!r);if(r)cb.querySelector('.cv').textContent=settings.calc==='full'?`на линии: ${r.pre}${r.expr}=${r.res}${r.post}`:`= ${r.pre}${r.res}${r.post}`+(settings.calc==='keep'?' · выражение сохранится':'');};
   if(cb){inp.addEventListener('input',updCalc);const x=cb.querySelector('.cx');x.addEventListener('pointerdown',e=>e.preventDefault());x.onclick=()=>{noCalc=true;updCalc();};}
   const tb=box.querySelector('.tolb');if(tb){const f=box.querySelector('.tolf'),tu=f.querySelector('.tu'),tl=f.querySelector('.tl');tu.value=opts.tol.u||'';tl.value=opts.tol.l||'';
     const show=()=>{f.classList.remove('hidden');tb.classList.add('on');};if(tu.value||tl.value)show();tb.onclick=()=>{f.classList.contains('hidden')?(show(),tu.focus()):(f.classList.add('hidden'),tb.classList.remove('on'));};
     [tu,tl].forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();finish();}}));}
   const finish=()=>{let v=inp.value.trim();const ex={};
-    if(cb&&!noCalc){const r=calcParse(v);if(r){if(settings.calc==='keep')ex.expr=v;v=r.pre+r.res+r.post;}}
+    if(cb&&!noCalc){const r=calcParse(v);if(r){if(settings.calc!=='res')ex.expr=v;v=settings.calc==='full'?r.pre+r.expr+'='+r.res+r.post:r.pre+r.res+r.post;}}
     if(tb){const f=box.querySelector('.tolf'),fx=t=>t.trim().replace(/^-/,'−');ex.tol={u:fx(f.querySelector('.tu').value),l:fx(f.querySelector('.tl').value)};
       if(ex.tol.u&&!/^[+−±]/.test(ex.tol.u)&&/^\d/.test(ex.tol.u))ex.tol.u='+'+ex.tol.u;}
     if(opts.calc||opts.tol)dlgExtra=ex;close(v);};
@@ -446,9 +449,11 @@ const askLabel=v=>askText('Надпись',v,{multiline:true,placeholder:'Тек
 function rememberText(t){t=(t||'').trim();if(!t||t==='Ø'||t==='R')return;settings.recent=[t,...(settings.recent||[]).filter(x=>x!==t)].slice(0,8);saveSettings();}
 // окно текста размера: возвращает строку; допуск и выражение калькулятора — в dlgExtra
 let dlgExtra=null;
+function measSuggest(o){if(!o||o.type!=='angle')return '';const P=angleParts(o);if(!P)return '';
+  let a=Math.abs(P.arc.d)*180/Math.PI;a=Math.round(a*2)/2;return String(a).replace('.',',')+'°';}
 function askDimText(v,ce,o){const st=settings.sym||{};dlgExtra=null;
   return askText('Текст размера',o&&o.expr?o.expr:v,{recent:settings.recent||[],caretEnd:ce,placeholder:settings.calc!=='off'?'например 25 мм или 12+8,5':'например 25 мм',
-    chips:[['Ø','Ø'],['R','R'],['мм',' мм'],['±','±'],['°','°'],['×','×']],calc:settings.calc!=='off',tol:st.tol!==false?(o&&o.tol||{u:'',l:''}):null});}
+    chips:[['Ø','Ø'],['R','R'],['мм',' мм'],['±','±'],['°','°'],['×','×']],calc:settings.calc!=='off',suggest:measSuggest(o),tol:st.tol!==false?(o&&o.tol||{u:'',l:''}):null});}
 function applyExtra(o){if(!dlgExtra)return;if(dlgExtra.tol){const t=dlgExtra.tol;if(t.u||t.l)o.tol=t;else delete o.tol;}
   if(dlgExtra.expr)o.expr=dlgExtra.expr;else delete o.expr;}
 function confirmBox(title,text,ok,danger){return modal((box,close)=>{
@@ -1432,6 +1437,7 @@ document.addEventListener('keydown',e=>{
   if(map[k]){e.preventDefault();cancelAct();map[k]();}});
 
 /* ---------- редактор: состояние ---------- */
+let chainOn=false,chainRef=null;
 let proj=null,img=null,dims=[],selSet=new Set(),multi=false,mode='select',tmpP1=null,tmpP2=null,pendingDim=null,undoSt=[],redoSt=[],loupe=null;
 let moveMode=false,tool='pen',labelMode='plain',tmpTip=null,pendingObj=null,dimKind='lin',mpts=[];
 let view={s:1,tx:0,ty:0},fitS=1,cw=0,ch=0,dpr=1,saveTimer=null,thumbDirty=false;
@@ -1500,7 +1506,7 @@ function undo(){closeStyle();if(act||!undoSt.length)return;redoSt.push(JSON.stri
 function redo(){closeStyle();if(act||!redoSt.length)return;undoSt.push(JSON.stringify(dims));dims=JSON.parse(redoSt.pop());fixSel();changed();}
 $('#edUndo').onclick=undo;$('#edRedo').onclick=redo;
 
-function setMode(m){closeMore();closeStyle();moveMode=false;mode=m;tmpP1=null;tmpP2=null;tmpTip=null;mpts=[];pendingDim=null;pendingObj=null;if(m!=='select')multi=false;updateUI();render();}
+function setMode(m){closeMore();closeStyle();moveMode=false;mode=m;chainRef=null;tmpP1=null;tmpP2=null;tmpTip=null;mpts=[];pendingDim=null;pendingObj=null;if(m!=='select')multi=false;updateUI();render();}
 $('#tSelect').onclick=()=>setMode('select');
 $('#tDim').onclick=()=>setMode('create');
 $('#tLabel').onclick=()=>setMode('text');
@@ -1525,14 +1531,15 @@ $('#edAdj').onclick=async()=>{if(!proj)return;cancelAct();if(fullPromise){busy(t
     undoSt=[];redoSt=[];selSet=new Set();busy(false);changed();fitView();toast('Фото подогнано. Разметка перенесена, история отмены очищена');}
   catch(e){busy(false);alertBox('Ошибка','Не удалось применить подгонку (не хватает памяти?).');}};
 function barClick(e){const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.k){dimKind=b.dataset.k;mpts=[];tmpP1=null;tmpP2=null;pendingDim=null;pendingObj=null;}
+  if(b.dataset.k){dimKind=b.dataset.k;chainRef=null;mpts=[];tmpP1=null;tmpP2=null;pendingDim=null;pendingObj=null;}
   else if(b.dataset.t==='faces'){findFaces();return;}
   else if(b.dataset.t)tool=b.dataset.t;
   else if(b.dataset.l){const l=b.dataset.l;tmpTip=null;pendingObj=null;
     if(l==='syms'){symOpen=true;if(!SYMS.includes(labelMode)||!symsOn().includes(labelMode))labelMode=symsOn()[0];}
     else if(l==='back'){symOpen=false;if(SYMS.includes(labelMode))labelMode='plain';}else labelMode=l;}
   else{const k=b.dataset.b;if(k==='more'){moreMenu(b);return;}closeMore();if(k!=='st'&&k!=='bm'&&k!=='hv')closeStyle();if(k==='e'){editText();return;}if(k==='faces'){findFaces();return;}if(k==='ft'){findHideText();return;}if(k==='stamp'){hideStamp();return;}if(k==='bm'||k==='hv'){quickHide();return;}if(k==='hr'||k==='hb'){settings.hide={...hideSet(),brush:k==='hb'};saveSettings();updateUI();return;}if(k==='ls'){const o=selDim();if(o&&o.type==='text'&&o.tip){pushHistory();if(o.ls)delete o.ls;else o.ls=true;settings.labelShelf=!!o.ls;saveSettings();changed();}return;}if(k==='st'){quickStyle();return;}if(k==='c'){dupSel();return;}if(k==='pv'){pasteClip();return;}if(k==='pvx'){try{localStorage.removeItem(CLIP_KEY);}catch(e){}updateUI();return;}if(k==='pc'){togglePosCirc();return;}if(k==='pk'){startPick();return;}if(k==='s'){toggleShelf();return;}if(k==='g'){toggleRays();return;}if(k==='f'){flipSel();return;}if(k==='d'){delSel();return;}
-    if(k==='m')multi=!multi;else if(k==='a'){multi=true;dims.forEach(d=>selSet.add(d.id));}else if(k==='x'){selSet.clear();multi=false;moveMode=false;}else if(k==='mv')moveMode=!moveMode;}
+    if(k==='ch'){chainOn=!chainOn;chainRef=null;tmpP1=tmpP2=null;pendingDim=null;toast(chainOn?'Цепочка: следующий размер начнётся от конца предыдущего':'Цепочка выключена');}
+    else if(k==='m')multi=!multi;else if(k==='a'){multi=true;dims.forEach(d=>selSet.add(d.id));}else if(k==='x'){selSet.clear();multi=false;moveMode=false;}else if(k==='mv')moveMode=!moveMode;}
   updateUI();render();}
 $('#ctxBar').addEventListener('click',barClick);$('#subBar').addEventListener('click',barClick);
 $('#tStyle').onclick=()=>openSettings();
@@ -1568,6 +1575,7 @@ function updateUI(){layerSync();if(!proj)return;
       +(n||(mode==='draw'&&tool==='blur')?'':`<button data-b="st" class="sty${proj.style&&proj.style[styleGrp()]?' own':''}" title="Стиль новых объектов в этом файле"><i style="background:${effStyle().color};box-shadow:0 0 0 ${Math.min(4,Math.max(1.5,effStyle().lw/2))}px rgba(255,255,255,.35)"></i><span>Стиль</span></button>`);sub.classList.remove('hidden');}
   else sub.classList.add('hidden');
   const ab=(b,icon,label,cls)=>`<button data-b="${b}" class="${cls||''}">${ic(icon)}<span>${label}</span></button>`;const a=[];
+  if(mode==='create'&&dimKind==='lin')a.push(ab('ch','chain','Цепочка',chainOn?'on':''));
   if(n){a.push(`<button data-b="x" class="cnt" title="Снять выбор">✕ ${n}</button>`);
     if(moveMode)a.push(ab('mv','move','Двигать','on'));
     if(multi)a.push(ab('m','select','Неск.','on'));
@@ -1588,14 +1596,26 @@ function closeMore(){const m=$('#morePop');if(m&&!m.classList.contains('hidden')
 function moreMenu(btn){const pop=$('#morePop');if(!pop.classList.contains('hidden')){closeMore();return;}
   const L=selList(),one=L.length===1?L[0]:null,o=[['mv','move','Переместить',moveMode],['c','copy','Копия'],['cb','copy','В буфер']];
   if(one&&one.type==='angle')o.push(['g','rays',one.rays===false?'Стороны':'Без сторон']);
+  if(L.filter(isDim).length>=2)o.push(['al','align','В линию'],['as','align','Равный шаг']);
   if(dims.some(x=>x.pos))o.push(['rn','select','Перенумер.']);
   o.push(['m','select','Несколько',multi],['a','all','Все']);
   pop.innerHTML=o.map(([k,i,l,on])=>`<button data-k="${k}" class="${on?'on':''}">${ic(i)}<span>${l}</span></button>`).join('');pop.classList.remove('hidden');layerSync();
   pop.onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;closeMore();
-    if(k==='mv'){moveMode=!moveMode;updateUI();if(moveMode)toast('Перетащите выделенное за любое место');}else if(k==='st')quickStyle();else if(k==='c')dupSel();else if(k==='cb')copySel(false);else if(k==='rn')renumberPos();else if(k==='g')toggleRays();
+    if(k==='mv'){moveMode=!moveMode;updateUI();if(moveMode)toast('Перетащите выделенное за любое место');}else if(k==='st')quickStyle();else if(k==='c')dupSel();else if(k==='cb')copySel(false);else if(k==='rn')renumberPos();else if(k==='al')alignDims(false);else if(k==='as')alignDims(true);else if(k==='g')toggleRays();
     else if(k==='m'){multi=!multi;updateUI();render();}else if(k==='a'){multi=true;dims.forEach(d=>selSet.add(d.id));updateUI();render();}};}
 document.addEventListener('pointerdown',e=>{const m=$('#morePop');if(m&&!m.classList.contains('hidden')&&!e.target.closest('#morePop')&&!e.target.closest('[data-b=more]'))closeMore();},true);
 
+/* выравнивание выделенных линейных размеров: в одну линию (по первому выбранному) или с равным шагом от ближнего к детали */
+function alignDims(step){const L=selList().filter(isDim),G=L.map(d=>dimGeom(d));if(L.length<2||G.some(g=>!g))return;
+  const r=G[0],par=G.every(g=>Math.abs(g.ux*r.uy-g.uy*r.ux)<0.05);
+  if(!par){toast('Выровнять можно только параллельные размеры');return;}
+  pushHistory();const nx=r.nx,ny=r.ny,offFor=(d,g,px,py)=>(px-d.x1)*g.nx+(py-d.y1)*g.ny;
+  if(!step){L.forEach((d,i)=>{if(i)d.off=offFor(d,G[i],r.ax,r.ay);});}
+  else{const it=L.map((d,i)=>({d,g:G[i],c:G[i].ax*nx+G[i].ay*ny,base:(d.x1+d.x2)/2*nx+(d.y1+d.y2)/2*ny}));
+    const dir=Math.sign(it.reduce((s,o)=>s+(o.c-o.base),0))||1;   // в какую сторону от детали стоят размеры
+    it.sort((a,b)=>(a.c-b.c)*dir);const st=Math.max(...L.map(d=>d.fs))*2,c0=it[0].c;
+    it.forEach((o,i)=>{const c=c0+dir*st*i;o.d.off=offFor(o.d,o.g,o.d.x1+nx*(c-(o.d.x1*nx+o.d.y1*ny)),o.d.y1+ny*(c-(o.d.x1*nx+o.d.y1*ny)));});}
+  changed();toast(step?'Размеры расставлены с равным шагом':'Размеры выровнены в линию');}
 async function editText(){const o=selDim();if(!o)return;let v;
   if(isMeas(o))v=await askDimText(o.text,true,o);else if(o.type==='text')v=await askLabel(o.text);else return;
   if(v===null||(o.type==='text'&&!v))return;
@@ -1893,7 +1913,7 @@ async function finishMplace(a){const ip=a.ip;if(!ip)return;
   mpts.push(ip);const need=dimKind==='angle'?3:2;
   if(mpts.length<need){pendingObj=null;updateUI();render();return;}
   const o=buildMeas(dimKind,mpts);mpts=[];pendingObj=o;updateUI();render();
-  const v=await askDimText(o.text,true);pendingObj=null;
+  const v=await askDimText(o.text,true,o.type==='angle'?o:null);pendingObj=null;
   if(v===null||!proj){render();updateUI();return;}
   o.text=v;applyExtra(o);rememberText(v);pushHistory();dims.push(o);selSet=new Set([o.id]);changed();}
 const SYMS=['base','rough','weld'],SYM_INFO={base:['▼','База'],rough:['√','Шерох.'],weld:['⌐','Сварка']};
@@ -1993,13 +2013,18 @@ async function finishPlace(a){
   const s1=toScr(tmpP1.x,tmpP1.y),s2=toScr(ip.x,ip.y);
   if(Math.hypot(s1.x-s2.x,s1.y-s2.y)<6||Math.hypot(tmpP1.x-ip.x,tmpP1.y-ip.y)<1){pendingDim=null;toast('Вторая точка совпадает с первой');render();return;}
   const d=makeDim(tmpP1,ip);pendingDim=d;
+  if(chainOn&&chainRef&&dims.includes(chainRef)&&chainRef.x2===tmpP1.x&&chainRef.y2===tmpP1.y){const g=dimGeom(d),q=dimGeom(chainRef);
+    if(g&&q){d.off=(q.bx-d.x1)*g.nx+(q.by-d.y1)*g.ny;['color','lw','fs','font'].forEach(k=>{if(k in chainRef)d[k]=chainRef[k];});}
+    tmpP1=null;updateUI();render();await commitPending();return;}
   if(settings.placeMode==='click3'){tmpP2=ip;updateUI();render();return;}
   tmpP1=null;updateUI();render();await commitPending();}
 async function finishOffset(){if(!pendingDim)return;tmpP1=null;tmpP2=null;updateUI();render();await commitPending();}
 async function commitPending(){const d=pendingDim;if(!d)return;
   const v=await askDimText('');pendingDim=null;
-  if(v===null||!proj){render();updateUI();return;}
-  d.text=v;applyExtra(d);rememberText(v);pushHistory();dims.push(d);selSet=new Set([d.id]);changed();}
+  if(v===null||!proj){chainRef=null;render();updateUI();return;}
+  d.text=v;applyExtra(d);rememberText(v);pushHistory();dims.push(d);
+  if(chainOn&&mode==='create'&&dimKind==='lin'){chainRef=d;tmpP1={x:d.x2,y:d.y2};selSet=new Set();changed();return;}
+  selSet=new Set([d.id]);changed();}
 function doTap(p,mod){const d=hitObj(p),now=Date.now();
   if(multi||mod){if(d){selSet.has(d.id)?selSet.delete(d.id):selSet.add(d.id);}lastTap={t:0,id:null};}
   else if(d){if(!selSet.has(d.id))moveMode=false;const one=selDim();if(one&&one.id===d.id&&lastTap.id===d.id&&now-lastTap.t<400){lastTap={t:0,id:null};editText();return;}
@@ -2031,6 +2056,7 @@ function openSettings(tab){return modal((box,close)=>{
   <label class="radio"><input type="radio" name="calc" value="off"><span>Выключен</span></label>
   <label class="radio"><input type="radio" name="calc" value="res"><span>Только ответ<small>Вводите 12+8,5 — на размере будет 20,5</small></span></label>
   <label class="radio"><input type="radio" name="calc" value="keep"><span>Ответ и выражение<small>На размере 20,5, а выражение 12+8,5 сохраняется и открывается при правке</small></span></label>
+  <label class="radio"><input type="radio" name="calc" value="full"><span>Выражение на линии<small>На размере 12+8,5=20,5</small></span></label>
   <div class="lbl">Редкие обозначения</div>
   <p class="note">Знаки спрятаны под «⋯ Знаки» в «Надписи», допуск — свёрнутой строкой в окне ввода размера. Снимите галочки с ненужных.</p>
   <label class="chk"><input type="checkbox" class="sy-tol"> Допуск в два яруса</label>
@@ -2413,7 +2439,7 @@ updFull();
 $('#zFull').onclick=toggleFull;
 $('#lsMenu').onclick=async()=>{
   const k=await choose('Меню','',[...(fsCan()?[{k:'fs',l:fsOn()?'Выйти из полноэкранного режима':'На весь экран'}]:[]),{k:'bk',l:'Создать резервную копию'},{k:'rs',l:'Восстановить из резервной копии'},{k:'st',l:'Настройки'},{k:'tr',l:(lastPs.some(p=>p.deleted)?`Корзина (${lastPs.filter(p=>p.deleted).length})`:'Корзина')},{k:'inf',l:'Хранилище'},{k:'sy',l:'Синхронизировать'},{k:'up',l:'Проверить обновления'}],
-    `Версия ${APP_VERSION} от ${APP_DATE}<br>Последняя копия: ${bkInfo.lastExport?fmtDate(bkInfo.lastExport):'—'}<br>Последнее восстановление: ${bkInfo.lastImport?fmtDate(bkInfo.lastImport):'—'}<br>Синхронизация: ${syncCfg()?(syncState.lastSync?fmtDate(syncState.lastSync):'ещё не было'):'не настроена'}<span style="display:block;margin-top:6px">© 2026 Сергей Добычин. Все права защищены.</span>`);
+    `Версия ${APP_VERSION} от ${APP_DATE}<br>Последняя копия: ${bkInfo.lastExport?fmtDate(bkInfo.lastExport):'—'}<br>Последнее восстановление: ${bkInfo.lastImport?fmtDate(bkInfo.lastImport):'—'}<br>Синхронизация: ${syncCfg()?(syncState.lastSync?fmtDate(syncState.lastSync):'ещё не было'):'не настроена'}<span style="display:block;margin-top:6px">© 2026${new Date().getFullYear()>2026?'–'+new Date().getFullYear():''} Сергей Добычин. Все права защищены.</span>`);
   if(k==='fs'){toggleFull();return;}
   if(k==='bk')exportFile();else if(k==='rs')$('#fBackup').click();else if(k==='st')openSettings();else if(k==='inf')showStorage();else if(k==='up')checkUpdate();else if(k==='tr'&&!trashView)navPush('trash');else if(k==='sy')syncNow();};
 $('#lsSync').onclick=()=>syncNow();
